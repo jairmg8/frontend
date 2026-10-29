@@ -1,0 +1,263 @@
+<div class="container narrow wizard">
+  @if (zonaInvalida()) {
+    <div class="card center-card">
+      <i class="pi pi-qrcode big-ico"></i>
+      <h2>Código QR no válido</h2>
+      <p class="muted">El código <strong class="mono">{{ codigo() }}</strong> no corresponde a una zona activa.</p>
+      <p-button label="Elegir la zona manualmente" icon="pi pi-map-marker" (onClick)="cambiarZona()" />
+    </div>
+  } @else if (creado(); as c) {
+    <!-- ================= Confirmacion ================= -->
+    <div class="card center-card">
+      <div class="ok-icon"><i class="pi pi-check"></i></div>
+      <h1>¡Reporte enviado!</h1>
+      <p class="muted">Gracias por ayudar a mejorar la seguridad. Guarda este código para consultar el avance
+        {{ dejarDatos() ? '' : '(tu identidad no fue registrada)' }}.</p>
+      <div class="code-box">{{ c.codigoSeguimiento }}</div>
+      <div class="row center-row">
+        <p-button label="Copiar código" icon="pi pi-copy" [outlined]="true" (onClick)="copiar(c.codigoSeguimiento)" />
+        <p-button label="Ver seguimiento" icon="pi pi-search" [routerLink]="['/seguimiento', c.codigoSeguimiento]" />
+      </div>
+      <p-button label="Registrar otro reporte en esta zona" [text]="true" (onClick)="nuevo()" styleClass="mt" />
+    </div>
+  } @else {
+    <!-- ================= Cabecera: zona + pasos ================= -->
+    <div class="zona-chip">
+      <i class="pi pi-map-marker"></i>
+      @if (zona(); as z) { <span><strong>{{ z.nombre }}</strong></span> }
+      @else { <p-skeleton width="8rem" height="1rem" /> }
+      <button type="button" class="link-btn" (click)="cambiarZona()">Cambiar</button>
+    </div>
+
+    <ol class="steps" aria-label="Pasos del reporte">
+      @for (p of pasos; track p.n) {
+        <li [class.done]="p.n < paso()" [class.current]="p.n === paso()">
+          <button type="button" (click)="irA(p.n)" [disabled]="p.n > maxPaso()"
+                  [attr.aria-current]="p.n === paso() ? 'step' : null">
+            <span class="dot">@if (p.n < paso()) { <i class="pi pi-check"></i> } @else { {{ p.n }} }</span>
+            <span class="lbl">{{ p.titulo }}</span>
+          </button>
+        </li>
+      }
+    </ol>
+
+    @if (errorCarga()) { <p-message severity="error">{{ errorCarga() }}</p-message> }
+
+    <!-- ================= PASO 1: EVIDENCIA ================= -->
+    @if (paso() === 1) {
+      <section class="card panel">
+        <h2>Evidencia</h2>
+        <p class="muted small">
+          {{ movil ? 'Toma una foto o graba un video corto de lo que observaste.' : 'Selecciona fotos o videos desde tu equipo.' }}
+          Hasta {{ limites.maxFotos }} fotos y {{ limites.maxVideos }} videos.
+        </p>
+
+        @if (archivos().length === 0) {
+          <!-- Estado vacio: acciones grandes -->
+          @if (movil) {
+            <div class="acciones-movil">
+              <label class="accion principal">
+                <i class="pi pi-camera"></i><span>Tomar foto</span>
+                <input type="file" accept="image/*" capture="environment" hidden (change)="onArchivos($event)" />
+              </label>
+              <label class="accion">
+                <i class="pi pi-video"></i><span>Grabar video</span>
+                <input type="file" accept="video/*" capture="environment" hidden (change)="onArchivos($event)" />
+              </label>
+              <label class="accion">
+                <i class="pi pi-images"></i><span>Galería</span>
+                <input type="file" accept="image/*,video/*" multiple hidden (change)="onArchivos($event)" />
+              </label>
+            </div>
+          } @else {
+            <label class="dropzone" [class.drag]="arrastrando()" (dragover)="onDragOver($event)"
+                   (dragleave)="arrastrando.set(false)" (drop)="onDrop($event)">
+              <i class="pi pi-cloud-upload"></i>
+              <strong>Cargar fotos o videos</strong>
+              <span class="muted small">Haz clic para abrir tu galería o arrastra los archivos aquí</span>
+              <input type="file" accept="image/*,video/*" multiple hidden (change)="onArchivos($event)" />
+            </label>
+          }
+        } @else {
+          <!-- Miniaturas pre-cargadas -->
+          <div class="gallery">
+            @for (a of archivos(); track a.url; let i = $index) {
+              <div class="thumb" (click)="visor.set(a)" role="button" tabindex="0" (keydown.enter)="visor.set(a)"
+                   [attr.aria-label]="'Ver ' + (a.tipo === 'FOTO' ? 'foto' : 'video') + ' ' + (i + 1)">
+                @if (a.tipo === 'FOTO') { <img [src]="a.url" alt="" /> }
+                @else { <video [src]="a.url" muted preload="metadata"></video><span class="tag"><i class="pi pi-play"></i> Video</span> }
+                <button type="button" class="remove" (click)="quitar(i, $event)" aria-label="Quitar archivo"><i class="pi pi-times"></i></button>
+              </div>
+            }
+            @if (!lleno()) {
+              @if (movil) {
+                <label class="thumb add"><i class="pi pi-camera"></i><span>Foto</span>
+                  <input type="file" accept="image/*" capture="environment" hidden (change)="onArchivos($event)" /></label>
+                <label class="thumb add"><i class="pi pi-video"></i><span>Video</span>
+                  <input type="file" accept="video/*" capture="environment" hidden (change)="onArchivos($event)" /></label>
+              }
+              <label class="thumb add" (dragover)="onDragOver($event)" (drop)="onDrop($event)"><i class="pi pi-plus"></i><span>{{ movil ? 'Galería' : 'Agregar' }}</span>
+                <input type="file" accept="image/*,video/*" multiple hidden (change)="onArchivos($event)" /></label>
+            }
+          </div>
+          <p class="small muted contador">{{ nFotos() }}/{{ limites.maxFotos }} fotos · {{ nVideos() }}/{{ limites.maxVideos }} videos · toca una miniatura para verla</p>
+        }
+
+        @if (procesando()) { <p class="small muted"><i class="pi pi-spin pi-spinner"></i> Preparando archivos…</p> }
+        @for (e of erroresArchivos(); track $index) { <p-message severity="warn" size="small">{{ e }}</p-message> }
+      </section>
+    }
+
+    <!-- ================= PASO 2: QUE SUCEDIO ================= -->
+    @if (paso() === 2) {
+      <section class="card panel stack">
+        <div>
+          <h2>¿Qué sucedió?</h2>
+          <p class="muted small">Cuéntanos qué observaste en <strong>{{ zona()?.nombre }}</strong>.</p>
+        </div>
+
+        <div class="field">
+          <span class="label" id="lbl-tipo">Tipo de reporte *</span>
+          <div class="choice-grid" role="radiogroup" aria-labelledby="lbl-tipo">
+            @for (t of tipos(); track t.id) {
+              <button type="button" class="choice" role="radio" [attr.aria-checked]="idTipo() === t.id"
+                      [class.active]="idTipo() === t.id" (click)="idTipo.set(t.id)">
+                <span class="ico"><i [class]="infoTipo(t.nombre).icono"></i></span>
+                <span><strong>{{ etiqueta(t.nombre) }}</strong><span class="desc">{{ infoTipo(t.nombre).desc }}</span></span>
+              </button>
+            }
+          </div>
+          @if (intentoAvanzar() && idTipo() === null) { <small class="err">Selecciona el tipo de reporte</small> }
+        </div>
+
+        <div class="field">
+          <label for="desc">Describe lo que observaste *</label>
+          <textarea id="desc" pTextarea [autoResize]="true" rows="4" maxlength="1000" [ngModel]="descripcion()"
+                    (ngModelChange)="descripcion.set($event)" [invalid]="intentoAvanzar() && descripcion().trim().length < 15"
+                    placeholder="Ej.: Personal trabajando en altura sin arnés cerca de la grúa STS 02."></textarea>
+          <span class="hint">{{ descripcion().length }}/1000 · mínimo 15 caracteres</span>
+          @if (intentoAvanzar() && descripcion().trim().length < 15) { <small class="err">La descripción debe tener al menos 15 caracteres</small> }
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="equipo">Equipo / estructura</label>
+            <p-select inputId="equipo" [options]="equipos()" optionLabel="nombre" optionValue="id" [showClear]="true"
+                      [ngModel]="idEquipo()" (ngModelChange)="idEquipo.set($event)" appendTo="body"
+                      [placeholder]="equipos().length ? 'Opcional' : 'Sin equipos en esta zona'" />
+          </div>
+          <div class="field">
+            <label for="empresa">Empresa involucrada</label>
+            <p-select inputId="empresa" [options]="empresas()" optionLabel="nombre" optionValue="id" [showClear]="true"
+                      [filter]="empresas().length > 8" [ngModel]="idEmpresa()" (ngModelChange)="idEmpresa.set($event)"
+                      appendTo="body" placeholder="No sé / No aplica" />
+          </div>
+        </div>
+
+        <div class="gps">
+          @if (latitud() !== null) {
+            <span class="small"><i class="pi pi-map-marker"></i> Ubicación GPS: <span class="mono">{{ latitud()!.toFixed(5) }}, {{ longitud()!.toFixed(5) }}</span></span>
+            <p-button label="Quitar" [text]="true" size="small" (onClick)="quitarGps()" />
+          } @else {
+            <p-button [label]="gpsCargando() ? 'Obteniendo ubicación…' : 'Agregar mi ubicación GPS (opcional)'" icon="pi pi-map-marker"
+                      [outlined]="true" size="small" [loading]="gpsCargando()" (onClick)="obtenerGps()" />
+            @if (gpsError()) { <span class="small muted">{{ gpsError() }}</span> }
+          }
+        </div>
+      </section>
+    }
+
+    <!-- ================= PASO 3: CONFIRMAR Y ENVIAR ================= -->
+    @if (paso() === 3) {
+      <section class="card panel stack">
+        <div>
+          <h2>Revisa y envía</h2>
+          <p class="muted small">Puedes volver a cualquier paso para corregir.</p>
+        </div>
+
+        <dl class="resumen">
+          <div><dt>Zona</dt><dd>{{ zona()?.nombre }}</dd><button type="button" class="link-btn" (click)="cambiarZona()">Cambiar</button></div>
+          <div><dt>Evidencia</dt><dd>{{ archivos().length ? nFotos() + ' foto(s), ' + nVideos() + ' video(s)' : 'Sin evidencia' }}</dd>
+            <button type="button" class="link-btn" (click)="irA(1)">Editar</button></div>
+          <div><dt>Tipo</dt><dd>{{ etiqueta(tipoSeleccionado()) }}</dd><button type="button" class="link-btn" (click)="irA(2)">Editar</button></div>
+          <div><dt>Descripción</dt><dd class="clamp">{{ descripcion() }}</dd><button type="button" class="link-btn" (click)="irA(2)">Editar</button></div>
+        </dl>
+
+        <div class="field">
+          <span class="label" id="lbl-id">¿Cómo deseas enviarlo?</span>
+          <div class="choice-grid" role="radiogroup" aria-labelledby="lbl-id">
+            <button type="button" class="choice" role="radio" [attr.aria-checked]="!dejarDatos()" [class.active]="!dejarDatos()" (click)="elegirAnonimo()">
+              <span class="ico"><i class="pi pi-eye-slash"></i></span>
+              <span><strong>Anónimo</strong><span class="desc">No se registra ningún dato tuyo</span></span>
+            </button>
+            <button type="button" class="choice" role="radio" [attr.aria-checked]="dejarDatos()" [class.active]="dejarDatos()" (click)="dejarDatos.set(true)">
+              <span class="ico"><i class="pi pi-id-card"></i></span>
+              <span><strong>Deseo dejar mis datos</strong><span class="desc">Solo tu DNI, para contactarte si es necesario</span></span>
+            </button>
+          </div>
+        </div>
+
+        @if (dejarDatos()) {
+          <div class="datos-box stack">
+            <div class="field">
+              <label for="dni">Número de DNI *</label>
+              <input id="dni" pInputText inputmode="numeric" autocomplete="off" maxlength="8" placeholder="8 dígitos" class="dni-input"
+                     [ngModel]="dni()" (ngModelChange)="soloDigitos($event)" [invalid]="intentoAvanzar() && !dniValido()" />
+              <span class="hint">Tu DNI se guarda cifrado y será validado internamente por el administrador.</span>
+              @if (intentoAvanzar() && !dniValido()) { <small class="err">Ingresa un DNI de 8 dígitos</small> }
+            </div>
+            <div class="acepta">
+              <p-checkbox inputId="acepta" [binary]="true" [ngModel]="acepta()" (ngModelChange)="acepta.set($event)" />
+              <label for="acepta">
+                He leído y acepto la <button type="button" class="link-btn inline" (click)="verPolitica.set(true)">Política de Tratamiento de Datos Personales</button>
+                y autorizo a la empresa a usar mi DNI con la finalidad descrita.
+              </label>
+            </div>
+            @if (intentoAvanzar() && !acepta()) { <small class="err">Debes aceptar la política para dejar tu DNI, o elige enviar de forma anónima</small> }
+          </div>
+        }
+
+        @if (errorEnvio()) { <p-message severity="error">{{ errorEnvio() }}</p-message> }
+
+        <div class="honeypot" aria-hidden="true">
+          <label>No completar <input type="text" name="website" tabindex="-1" autocomplete="off" [ngModel]="website()" (ngModelChange)="website.set($event)" /></label>
+        </div>
+      </section>
+    }
+
+    <!-- ================= Barra de navegacion ================= -->
+    <div class="nav-bar">
+      @if (paso() > 1) {
+        <p-button label="Atrás" icon="pi pi-arrow-left" [outlined]="true" severity="secondary" (onClick)="atras()" />
+      } @else { <span></span> }
+
+      @if (paso() === 1) {
+        <p-button [label]="archivos().length ? 'Siguiente' : 'Continuar sin evidencia'" icon="pi pi-arrow-right" iconPos="right"
+                  [outlined]="!archivos().length" [disabled]="procesando() || !zona()" (onClick)="siguiente()" />
+      } @else if (paso() === 2) {
+        <p-button label="Siguiente" icon="pi pi-arrow-right" iconPos="right" (onClick)="siguiente()" />
+      } @else {
+        <p-button label="Enviar reporte" icon="pi pi-send" iconPos="right" [loading]="enviando()" (onClick)="enviar()" />
+      }
+    </div>
+  }
+</div>
+
+<!-- Vista previa de evidencia -->
+<p-dialog [visible]="!!visor()" (visibleChange)="!$event && visor.set(null)" [modal]="true" [dismissableMask]="true"
+          [draggable]="false" header="Vista previa" [style]="{ width: 'min(92vw, 720px)' }">
+  @if (visor(); as v) {
+    @if (v.tipo === 'FOTO') { <img [src]="v.url" alt="Vista previa" class="preview" /> }
+    @else { <video [src]="v.url" controls autoplay playsinline class="preview"></video> }
+  }
+</p-dialog>
+
+<!-- Politica de datos -->
+<p-dialog [visible]="verPolitica()" (visibleChange)="verPolitica.set($event)" [modal]="true" [dismissableMask]="true"
+          [draggable]="false" header="Política de Tratamiento de Datos Personales" [style]="{ width: 'min(94vw, 640px)' }">
+  <app-politica-datos />
+  <ng-template #footer>
+    <p-button label="Cerrar" [text]="true" severity="secondary" (onClick)="verPolitica.set(false)" />
+    <p-button label="Acepto" icon="pi pi-check" (onClick)="aceptarPolitica()" />
+  </ng-template>
+</p-dialog>
